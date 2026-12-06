@@ -225,3 +225,6 @@ __marimo__/
 # Project data
 data/raw/
 .DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
