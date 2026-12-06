@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data
+data/raw/
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
