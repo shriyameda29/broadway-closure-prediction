@@ -38,6 +38,13 @@ Final report due Dec 9 — prioritize finished, working results over extra featu
 - early_close = 1 if run_weeks < 52, else 0.
 - closed_before_week8 = 1 if run_weeks < 8 (flagged, not dropped).
 - Prediction point = 8 weeks after opening.
+- limited_run = 1 if announced as a limited engagement at or before opening, even if later
+  extended; exception: engagements converted to open-ended runs are coded 0.
+- revival = 1 only for a new production of the same work previously on Broadway (not a
+  different work with the same title, and not the same production returning).
+- type = special runs (concerts, solo/variety acts, magic shows, dance revues) are excluded
+  from modeling.
+- Theatre size = median seats_in_theatre over the first 8 weeks after opening.
 
 ## Scope / filters
 - Include both musicals and plays (show type is a feature).
