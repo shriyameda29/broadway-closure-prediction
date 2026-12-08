@@ -224,6 +224,7 @@ __marimo__/
 
 # Project data
 data/raw/
+data/processed/
 .DS_Store
 
 # Claude Code personal settings

@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 from sqlalchemy import text
+from sqlalchemy.types import Date, Double, Integer
 
 from db import get_engine  # works because running src/ingest.py puts src/ on sys.path
 
@@ -16,6 +17,16 @@ URL = ("https://raw.githubusercontent.com/rfordatascience/tidytuesday/"
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RAW_PATH = PROJECT_ROOT / "data" / "raw" / "grosses.csv"
 TABLE = "weekly_grosses"
+
+# Explicit column types. Without these, pandas guesses per column, and some
+# numeric columns (potential_gross, top_ticket_price) ended up stored as TEXT.
+FLOAT_COLS = ["weekly_gross_overall", "weekly_gross", "potential_gross",
+              "avg_ticket_price", "top_ticket_price", "pct_capacity"]   # money / percent
+INT_COLS = ["week_number", "seats_sold", "seats_in_theatre",
+            "performances", "previews"]                                   # counts
+SQL_TYPES = {"week_ending": Date(),
+             **{c: Double() for c in FLOAT_COLS},
+             **{c: Integer() for c in INT_COLS}}
 
 
 def download_raw(url: str, path: Path) -> None:
@@ -38,14 +49,22 @@ def download_raw(url: str, path: Path) -> None:
 def read_grosses(path: Path) -> pd.DataFrame:
     """Read the raw CSV. No cleaning here; that happens in clean.py."""
     # The file was exported from R, which writes missing values as "NA".
-    return pd.read_csv(path, na_values=["NA"], parse_dates=["week_ending"])
+    df = pd.read_csv(path, na_values=["NA"], parse_dates=["week_ending"])
+    # errors="raise": any non-numeric text stops the load instead of becoming NaN.
+    for col in FLOAT_COLS + INT_COLS:
+        df[col] = pd.to_numeric(df[col], errors="raise")
+    # INTEGER columns can't hold NaN, so check before loading.
+    missing = df[INT_COLS].isna().sum()
+    if missing.any():
+        raise ValueError(f"Missing values in integer columns:\n{missing[missing > 0]}")
+    return df
 
 
 def load_to_postgres(df: pd.DataFrame, engine, table: str) -> None:
     """Replace the table with the DataFrame (re-running never duplicates rows)."""
     # method="multi" + chunksize batch many rows per INSERT, which is much faster.
     df.to_sql(table, engine, if_exists="replace", index=False,
-              chunksize=10_000, method="multi")
+              chunksize=10_000, method="multi", dtype=SQL_TYPES)
 
 
 def main() -> None:

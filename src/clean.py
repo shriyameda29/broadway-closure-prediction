@@ -24,6 +24,7 @@ def load_weekly(engine) -> pd.DataFrame:
     df = pd.read_sql(
         "SELECT show, theatre, week_ending, performances, previews FROM weekly_grosses",
         engine,
+        parse_dates=["week_ending"],  # DATE column arrives as Python dates otherwise
     )
     return df.sort_values(["show", "week_ending"]).reset_index(drop=True)
 
