@@ -224,7 +224,9 @@ __marimo__/
 
 # Project data
 data/raw/
-data/processed/
+data/processed/*
+# shows.csv is committed so the project runs without Postgres
+!data/processed/shows.csv
 .DS_Store
 
 # Claude Code personal settings

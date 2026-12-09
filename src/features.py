@@ -1,13 +1,19 @@
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from db import get_engine
+from ingest import RAW_PATH, URL, download_raw, read_grosses
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DETAILS_PATH = PROJECT_ROOT / "data" / "manual" / "show_details.csv"
+SHOWS_CSV = PROJECT_ROOT / "data" / "processed" / "shows.csv"   # from src/export_snapshots.py
 SNAPSHOT_PATH = PROJECT_ROOT / "data" / "processed" / "features.csv"
+
+SHOW_DATE_COLS = ["first_week", "opening_week", "closing_week"]
+WEEKLY_FROM = "2009-12-01"   # earliest opening in scope is 2010, so older weeks are never needed
 
 # All candidate features. Which ones the model actually uses is decided later,
 # in the feature EDA notebook.
@@ -31,14 +37,74 @@ def slope(x, y):
     return np.polyfit(x[ok], y[ok], 1)[0]
 
 
+# ---- Data loading: Postgres, or CSV files when there is no database ----------
+# Set USE_DB=0 to force the CSV files. Otherwise Postgres is used if it can be reached.
+# Both paths return the same columns, types and values (checked when this was added).
+
+def connect():
+    """Return a database engine, or None to use the CSV files instead."""
+    if os.getenv("USE_DB") == "0":
+        print("data source: CSV files (USE_DB=0)")
+        return None
+    try:
+        engine = get_engine()
+        with engine.connect():
+            pass
+    except Exception as err:   # no server, no .env, missing driver, ... -> fall back
+        print(f"data source: CSV files (database not reachable: {type(err).__name__})")
+        return None
+    print("data source: Postgres")
+    return engine
+
+
+def load_shows(engine):
+    """The cleaned shows table (one row per run), in the order clean.py wrote it."""
+    if engine is not None:
+        shows = pd.read_sql("SELECT * FROM shows", engine)
+    else:
+        shows = pd.read_csv(SHOWS_CSV, parse_dates=SHOW_DATE_COLS)
+    # Same date type on both paths (the CSV parser would otherwise pick its own).
+    for col in SHOW_DATE_COLS:
+        shows[col] = shows[col].astype("datetime64[us]")
+    return shows
+
+
+def load_weekly(engine):
+    """Weekly grosses from Dec 2009 on (enough for every run in scope)."""
+    if engine is not None:
+        weekly = pd.read_sql(f"SELECT * FROM weekly_grosses WHERE week_ending >= '{WEEKLY_FROM}'",
+                             engine, parse_dates=["week_ending"])
+    else:
+        download_raw(URL, RAW_PATH)    # skips if data/raw/grosses.csv is already there
+        weekly = read_grosses(RAW_PATH)   # same type conversions as the database load
+        weekly = weekly[weekly["week_ending"] >= WEEKLY_FROM].reset_index(drop=True)
+    weekly["week_ending"] = weekly["week_ending"].astype("datetime64[us]")
+    # Postgres doesn't guarantee row order, so sort to make both paths return identical frames.
+    return weekly.sort_values(["week_ending", "show"]).reset_index(drop=True)
+
+
+def window_weeks(runs, weekly):
+    """Weekly rows in weeks 1-8 after opening (dark weeks dropped), with week_num 1-8."""
+    # weekly_grosses has no run_id, so match on show name + the 8-week date window.
+    weeks = runs[["run_id", "show", "opening_week"]].merge(weekly, on="show")
+    week8_end = weeks["opening_week"] + pd.Timedelta(days=49)   # week 1 = opening week
+    weeks = weeks[(weeks["week_ending"] >= weeks["opening_week"]) &
+                  (weeks["week_ending"] <= week8_end)]
+    weeks = weeks[weeks["performances"] > 0]                     # skip dark weeks
+    assert not weeks.duplicated(["run_id", "week_ending"]).any(), "a week matched two runs"
+
+    weeks = weeks.copy()
+    weeks["week_num"] = (weeks["week_ending"] - weeks["opening_week"]).dt.days // 7 + 1
+    return weeks.sort_values(["run_id", "week_num"])
+
+
 def build_features():
-    engine = get_engine()
+    engine = connect()
 
     # ---- 1. Load the data -------------------------------------------------
-    shows = pd.read_sql("SELECT * FROM shows", engine, parse_dates=["opening_week"])
+    shows = load_shows(engine)
     details = pd.read_csv(DETAILS_PATH, usecols=["run_id", "type", "revival", "limited_run"])
-    weekly = pd.read_sql("SELECT * FROM weekly_grosses WHERE week_ending >= '2009-12-01'",
-                         engine, parse_dates=["week_ending"])
+    weekly = load_weekly(engine)
 
     # ---- 2. Choose which shows to model -----------------------------------
     df = shows.merge(details, on="run_id")
@@ -53,17 +119,7 @@ def build_features():
     print("  after removing week-8 closers:   ", len(df))
 
     # ---- 3. Get each show's weeks 1-8 -------------------------------------
-    # weekly_grosses has no run_id, so match on show name + the 8-week date window.
-    weeks = df[["run_id", "show", "opening_week"]].merge(weekly, on="show")
-    week8_end = weeks["opening_week"] + pd.Timedelta(days=49)   # week 1 = opening week
-    weeks = weeks[(weeks["week_ending"] >= weeks["opening_week"]) &
-                  (weeks["week_ending"] <= week8_end)]
-    weeks = weeks[weeks["performances"] > 0]                     # skip dark weeks
-    assert not weeks.duplicated(["run_id", "week_ending"]).any(), "a week matched two runs"
-
-    weeks = weeks.copy()
-    weeks["week_num"] = (weeks["week_ending"] - weeks["opening_week"]).dt.days // 7 + 1
-    weeks = weeks.sort_values(["run_id", "week_num"])
+    weeks = window_weeks(df, weekly)
 
     # Weekly ratios (their denominators change every week, so average them per week).
     weeks["pct_potential"] = weeks["weekly_gross"] / weeks["potential_gross"].replace(0, np.nan)

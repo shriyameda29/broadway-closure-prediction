@@ -23,6 +23,10 @@ Final report due Dec 9 — prioritize finished, working results over extra featu
   from src/clean.py) data only. Features are computed on demand by build_features() in
   src/features.py; `python src/features.py` also writes a snapshot to data/processed/features.csv
   (gitignored).
+- No-database fallback: if USE_DB=0 or Postgres can't be reached, features.py (and the notebooks)
+  load shows from data/processed/shows.csv (committed; refresh with `python src/export_snapshots.py`
+  after clean.py) and weekly data from data/raw/grosses.csv (downloaded if missing).
+  Both paths give identical results.
 - Stored in PostgreSQL (Postgres.app, port 5433, database `broadway`).
 
 ## Definitions
