@@ -4,7 +4,6 @@
 Build an early-warning model: using only information available 8 weeks after a
 Broadway show's opening night, predict whether it closes within 52 weeks of opening.
 Compare ML models against a simple sales-only baseline.
-Final report due Dec 9 — prioritize finished, working results over extra features.
 
 ## Research question & hypothesis
 - Can early sales + show context predict early closure better than a "low sales → closes" rule?
@@ -99,5 +98,4 @@ Streamlit dashboard, post-2020 data.
 - No data leakage: features may only use information known 8 weeks after opening.
 - Never commit data/raw/ or .env.
 - When adding a package, update requirements.txt.
-- Explain non-obvious code choices so the student can describe them in the report.
-- Do not write prose for the final report — the student writes it.
+- Explain non-obvious code choices so I understand.
